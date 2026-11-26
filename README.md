@@ -66,12 +66,35 @@ src/lib/payments.ts       where official MTN / Airtel API integrations plug in l
 - Uploaded images are re-encoded on the server (this rejects non-images and strips metadata) and stored outside the public folder.
 - Stock is reserved inside a database transaction, each checkout form can create at most one order, and every status change is recorded in an append-only history.
 
-## Going live
+## Going live (free): Vercel + Neon
 
-- Use a hosted PostgreSQL database and run `npm run db:push` (or create migrations with `npx prisma migrate dev` and deploy with `npm run db:migrate`).
-- Serve the site over HTTPS and set `COOKIE_SECURE="true"`.
-- **Images:** `STORAGE_DRIVER="local"` writes to the server's disk, which suits a VPS with a persistent disk. On serverless hosts (e.g. Vercel) set `STORAGE_DRIVER="s3"` and fill in the `S3_*` variables for a **private** S3-compatible bucket (AWS S3, Cloudflare R2, Backblaze B2).
-- `npm run build` then `npm start`.
+GitHub stores the code but cannot run it — the shop needs a server and a database. [Vercel](https://vercel.com) runs the site straight from this repository and [Neon](https://neon.tech) provides the PostgreSQL database. Both have free plans.
+
+1. Go to https://vercel.com/signup and choose **Continue with GitHub** (sign in as the account that owns this repository).
+2. **Add New → Project**, pick the `kamanzi-trade` repository and click **Import**. Do not deploy yet.
+3. Open **Environment Variables** and add:
+
+   | Name | Value |
+   | --- | --- |
+   | `SEED_ADMIN_EMAIL` | the email you will log in to the admin dashboard with |
+   | `SEED_ADMIN_PASSWORD` | a strong password, at least 10 characters |
+   | `SEED_ADMIN_NAME` | your name |
+   | `SEED_ADMIN_PHONE` | your phone number, e.g. 0772123456 |
+
+4. Click **Deploy**. This first deployment fails because there is no database yet — that is expected.
+5. In the project, open **Storage → Create Database → Neon** (Postgres), accept the defaults and connect it to the project. This adds `DATABASE_URL` automatically.
+6. Open **Deployments**, click the **⋯** menu on the latest one and choose **Redeploy**.
+
+The build creates the tables, adds the sample products and your admin account, and gives you a link like `https://kamanzi-trade.vercel.app`. Every later `git push` to `main` updates the live site automatically.
+
+After it is live: log in at `/login`, open **Admin → Settings** and enter your Mobile Money and WhatsApp numbers.
+
+Notes for hosting:
+
+- **Images** are stored in the database on Vercel (`STORAGE_DRIVER="db"`, chosen automatically). That is fine for a few hundred products. For a large catalogue, switch to `STORAGE_DRIVER="s3"` with a **private** S3-compatible bucket (AWS S3, Cloudflare R2, Backblaze B2) and fill in the `S3_*` variables.
+- Large photos are reduced in the browser before upload, which keeps them under Vercel's 4.5 MB upload limit.
+- On a VPS instead: set `DATABASE_URL`, `COOKIE_SECURE="true"` (with HTTPS), then `npm run db:push`, `npm run db:seed`, `npm run build`, `npm start`. `STORAGE_DRIVER="local"` works there.
+- The login attempt limiter is kept in memory per server instance; on a busy multi-instance deployment move it to a shared store.
 
 ## Status
 
@@ -81,6 +104,7 @@ Still to do / not yet verified:
 
 - Payment rejection, order cancellation and stock restoration paths (written, not yet tested).
 - Account page (profile, addresses, password change) and admin customers pages (written, not yet tested).
-- The S3 storage driver (written, untested — needs real bucket credentials).
+- The S3 storage driver (written, untested — needs real bucket credentials). The local and database drivers are tested.
+- The Vercel + Neon deployment steps above (build script tested locally, not yet run on Vercel).
 - Mobile-width visual review.
 - Sample product photos in `prisma/seed-images/` come from Unsplash and are placeholders for the shop's own photos.

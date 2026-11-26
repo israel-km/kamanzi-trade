@@ -1,8 +1,8 @@
 // Seeds the database with categories, delivery areas, sample products and the
 // first administrator account. Safe to run more than once: existing data is kept.
-import { PrismaClient } from "@prisma/client";
 import fs from "node:fs/promises";
 import path from "node:path";
+import { db } from "../src/lib/db";
 import { hashPassword } from "../src/lib/password";
 import { saveImageBuffer } from "../src/lib/storage";
 
@@ -12,7 +12,6 @@ try {
   // No .env file: rely on real environment variables.
 }
 
-const db = new PrismaClient();
 
 const categories = [
   "Men's Clothing",

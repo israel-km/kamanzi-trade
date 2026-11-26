@@ -1,5 +1,5 @@
 import { saveProductAction } from "@/actions/admin";
-import { ActionForm, SubmitButton } from "./forms";
+import { ActionForm, ImageInput, SubmitButton } from "./forms";
 
 type ProductValues = {
   id: string;
@@ -60,7 +60,7 @@ export function ProductForm({ product, categories }: { product?: ProductValues; 
       </div>
       <div className="sm:col-span-2">
         <label className="label" htmlFor="images">{p ? "Add more images" : "Product images"}</label>
-        <input id="images" name="images" type="file" accept="image/jpeg,image/png,image/webp" multiple className="input p-1.5 file:mr-3 file:cursor-pointer file:rounded-md file:border-0 file:bg-ink file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-white" />
+        <ImageInput id="images" name="images" multiple />
         <p className="hint">You can select several images at once (JPG, PNG or WebP, up to 8 MB each, at most 8 per product). The first image is the main picture.</p>
       </div>
       <label className="flex items-center gap-2 text-sm">

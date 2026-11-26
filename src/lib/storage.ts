@@ -2,10 +2,13 @@ import { randomUUID } from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
 import sharp from "sharp";
+import { db } from "./db";
 
-// Image storage with two interchangeable drivers:
+// Image storage with three interchangeable drivers:
 //   local — a directory on the server (outside the public web root)
-//   s3    — any S3-compatible private bucket
+//   db    — the PostgreSQL database itself; needs no extra service, and is the
+//           default on serverless hosts such as Vercel where the disk is not kept
+//   s3    — any S3-compatible private bucket (best for large catalogues)
 // Files are never exposed directly. They are served by /api/files/[...key],
 // which checks permissions before returning private payment screenshots.
 
@@ -18,7 +21,11 @@ export function isValidKey(key: string): boolean {
   return KEY_PATTERN.test(key);
 }
 
-const driver = () => (process.env.STORAGE_DRIVER === "s3" ? "s3" : "local");
+function driver(): "local" | "db" | "s3" {
+  const chosen = process.env.STORAGE_DRIVER;
+  if (chosen === "s3" || chosen === "db" || chosen === "local") return chosen;
+  return process.env.VERCEL ? "db" : "local";
+}
 const localDir = () => path.resolve(/*turbopackIgnore: true*/ process.env.STORAGE_LOCAL_DIR || "./storage");
 
 async function s3() {
@@ -42,6 +49,10 @@ async function put(key: string, body: Buffer) {
     const { PutObjectCommand } = await import("@aws-sdk/client-s3");
     const { client, bucket } = await s3();
     await client.send(new PutObjectCommand({ Bucket: bucket, Key: key, Body: body, ContentType: "image/webp" }));
+    return;
+  }
+  if (driver() === "db") {
+    await db.storedFile.create({ data: { key, data: new Uint8Array(body) } });
     return;
   }
   const target = path.join(localDir(), key);
@@ -87,6 +98,10 @@ export async function readFile(key: string): Promise<Buffer | null> {
       if (!res.Body) return null;
       return Buffer.from(await res.Body.transformToByteArray());
     }
+    if (driver() === "db") {
+      const file = await db.storedFile.findUnique({ where: { key } });
+      return file ? Buffer.from(file.data) : null;
+    }
     return await fs.readFile(path.join(localDir(), key));
   } catch {
     return null;
@@ -100,6 +115,10 @@ export async function deleteFile(key: string): Promise<void> {
       const { DeleteObjectCommand } = await import("@aws-sdk/client-s3");
       const { client, bucket } = await s3();
       await client.send(new DeleteObjectCommand({ Bucket: bucket, Key: key }));
+      return;
+    }
+    if (driver() === "db") {
+      await db.storedFile.deleteMany({ where: { key } });
       return;
     }
     await fs.unlink(path.join(localDir(), key));

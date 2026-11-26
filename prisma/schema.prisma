@@ -304,6 +304,15 @@ model Notification {
   @@index([userId, readAt])
 }
 
+// ------------------------------------------------------------------- files
+
+// Image bytes, used only when STORAGE_DRIVER="db" (hosts without a persistent disk).
+model StoredFile {
+  key       String   @id // e.g. products/<uuid>.webp
+  data      Bytes
+  createdAt DateTime @default(now())
+}
+
 // ---------------------------------------------------------------- settings
 
 // Single row (id = 1) holding the shop configuration edited in the admin dashboard.

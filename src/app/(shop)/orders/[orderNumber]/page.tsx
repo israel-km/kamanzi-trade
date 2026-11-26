@@ -3,7 +3,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { cancelMyOrderAction, submitPaymentProofAction } from "@/actions/orders";
-import { ActionForm, CopyButton, SubmitButton } from "@/components/forms";
+import { ActionForm, CopyButton, ImageInput, SubmitButton } from "@/components/forms";
 import { StatusBadge, WhatsAppButton } from "@/components/ui";
 import { requireUser } from "@/lib/auth";
 import { db } from "@/lib/db";
@@ -244,7 +244,7 @@ export default async function OrderPage({
                     </div>
                     <div>
                       <label className="label" htmlFor="screenshot">Payment screenshot</label>
-                      <input id="screenshot" name="screenshot" type="file" accept="image/jpeg,image/png,image/webp" className="input p-1.5 file:mr-3 file:cursor-pointer file:rounded-md file:border-0 file:bg-ink file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-white" />
+                      <ImageInput id="screenshot" name="screenshot" />
                       <p className="hint">JPG or PNG, up to 8 MB.</p>
                     </div>
                     <div className="sm:col-span-2">

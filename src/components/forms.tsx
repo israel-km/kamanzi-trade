@@ -210,3 +210,59 @@ export function CopyButton({ value, label = "Copy" }: { value: string; label?: s
     </button>
   );
 }
+
+const FILE_INPUT_CLASS =
+  "input p-1.5 file:mr-3 file:cursor-pointer file:rounded-md file:border-0 file:bg-ink file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-white";
+
+async function shrinkImage(file: File): Promise<File> {
+  // Small files are sent as they are; large phone photos are scaled down first so
+  // uploads are fast on mobile data and stay under hosting upload limits.
+  if (!file.type.startsWith("image/") || file.size < 600 * 1024) return file;
+  try {
+    const bitmap = await createImageBitmap(file);
+    const scale = Math.min(1, 1600 / Math.max(bitmap.width, bitmap.height));
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.round(bitmap.width * scale);
+    canvas.height = Math.round(bitmap.height * scale);
+    canvas.getContext("2d")!.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    bitmap.close();
+    const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.85));
+    if (!blob || blob.size >= file.size) return file;
+    return new File([blob], file.name.replace(/.[^.]+$/, "") + ".jpg", { type: "image/jpeg" });
+  } catch {
+    return file; // the server will still validate it
+  }
+}
+
+/** File input for photos. Large images are reduced in the browser before they are uploaded. */
+export function ImageInput({ id, name, multiple = false }: { id: string; name: string; multiple?: boolean }) {
+  const [busy, setBusy] = useState(false);
+  return (
+    <>
+      <input
+        id={id}
+        name={name}
+        type="file"
+        accept="image/jpeg,image/png,image/webp"
+        multiple={multiple}
+        className={FILE_INPUT_CLASS}
+        onChange={async (e) => {
+          const input = e.currentTarget;
+          const files = [...(input.files ?? [])];
+          if (!files.some((file) => file.size >= 600 * 1024)) return;
+          setBusy(true);
+          try {
+            const transfer = new DataTransfer();
+            for (const file of files) transfer.items.add(await shrinkImage(file));
+            input.files = transfer.files;
+          } catch {
+            // Keep the original selection.
+          } finally {
+            setBusy(false);
+          }
+        }}
+      />
+      {busy && <p className="hint">Preparing image…</p>}
+    </>
+  );
+}
