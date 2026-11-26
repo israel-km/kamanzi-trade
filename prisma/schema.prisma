@@ -1,0 +1,329 @@
+// Kamanzi Trade — database schema (PostgreSQL)
+// All money amounts are whole Uganda Shillings (UGX has no minor unit).
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  CUSTOMER
+  ADMIN
+}
+
+enum OrderStatus {
+  AWAITING_PAYMENT
+  PAYMENT_VERIFICATION_PENDING
+  PAYMENT_CONFIRMED
+  PROCESSING
+  READY_FOR_DELIVERY
+  OUT_FOR_DELIVERY
+  DELIVERED
+  CANCELLED
+}
+
+enum PaymentProvider {
+  MTN
+  AIRTEL
+}
+
+enum SubmissionStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+enum ProofRequirement {
+  EITHER // transaction ID or screenshot
+  TRANSACTION_ID
+  SCREENSHOT
+  BOTH
+}
+
+// ---------------------------------------------------------------- accounts
+
+model User {
+  id           String   @id @default(cuid())
+  name         String
+  phone        String
+  email        String   @unique
+  passwordHash String
+  role         Role     @default(CUSTOMER)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  sessions      Session[]
+  addresses     Address[]
+  cart          Cart?
+  orders        Order[]
+  notifications Notification[]
+  verifications PaymentVerification[]
+}
+
+model Session {
+  id        String   @id @default(cuid())
+  // SHA-256 of the random token held in the browser cookie; the raw token is never stored.
+  tokenHash String   @unique
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  @@index([userId])
+}
+
+model Address {
+  id           String   @id @default(cuid())
+  userId       String
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  label        String   @default("Home")
+  fullName     String
+  phone        String
+  altPhone     String?
+  zoneId       String?
+  zone         DeliveryZone? @relation(fields: [zoneId], references: [id], onDelete: SetNull)
+  town         String
+  details      String
+  instructions String?
+  isDefault    Boolean  @default(false)
+  createdAt    DateTime @default(now())
+
+  @@index([userId])
+}
+
+// ----------------------------------------------------------------- catalog
+
+model Category {
+  id        String    @id @default(cuid())
+  name      String    @unique
+  slug      String    @unique
+  sortOrder Int       @default(0)
+  products  Product[]
+}
+
+model Product {
+  id             String   @id @default(cuid())
+  name           String
+  slug           String   @unique
+  description    String
+  price          Int // current selling price, UGX
+  compareAtPrice Int? // original price when discounted, UGX
+  categoryId     String
+  category       Category @relation(fields: [categoryId], references: [id])
+  sizes          String[]
+  colors         String[]
+  stock          Int      @default(0)
+  isAvailable    Boolean  @default(true)
+  isFeatured     Boolean  @default(false)
+  soldCount      Int      @default(0)
+  // Soft delete: products that appear on past orders are archived, not removed.
+  isArchived     Boolean  @default(false)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  images     ProductImage[]
+  cartItems  CartItem[]
+  orderItems OrderItem[]
+
+  @@index([categoryId])
+  @@index([isArchived, isAvailable])
+}
+
+model ProductImage {
+  id        String  @id @default(cuid())
+  productId String
+  product   Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+  key       String // storage key, e.g. products/abc123.webp
+  sortOrder Int     @default(0)
+
+  @@index([productId])
+}
+
+// -------------------------------------------------------------------- cart
+
+model Cart {
+  id        String     @id @default(cuid())
+  userId    String?    @unique
+  user      User?      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  items     CartItem[]
+  createdAt DateTime   @default(now())
+  updatedAt DateTime   @updatedAt
+}
+
+model CartItem {
+  id        String  @id @default(cuid())
+  cartId    String
+  cart      Cart    @relation(fields: [cartId], references: [id], onDelete: Cascade)
+  productId String
+  product   Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+  size      String  @default("")
+  color     String  @default("")
+  quantity  Int
+
+  @@unique([cartId, productId, size, color])
+}
+
+// ---------------------------------------------------------------- delivery
+
+model DeliveryZone {
+  id        String    @id @default(cuid())
+  name      String    @unique // district / area shown to the customer
+  fee       Int // UGX
+  estimate  String    @default("") // e.g. "Same day", "1-2 days"
+  isActive  Boolean   @default(true)
+  sortOrder Int       @default(0)
+  addresses Address[]
+}
+
+// ------------------------------------------------------------------ orders
+
+model Order {
+  id          String      @id @default(cuid())
+  orderNumber String      @unique
+  // Idempotency key issued with the checkout form: a double-submit can never create two orders.
+  checkoutToken String    @unique
+  userId      String
+  user        User        @relation(fields: [userId], references: [id])
+  status      OrderStatus @default(AWAITING_PAYMENT)
+
+  // Snapshot of the checkout details
+  customerName    String
+  momoPhone       String
+  altPhone        String?
+  district        String
+  town            String
+  addressDetails  String
+  instructions    String?
+  preferredProvider PaymentProvider?
+
+  subtotal    Int
+  deliveryFee Int
+  total       Int
+
+  // Delivery, filled in by the administrator
+  deliveryPerson   String?
+  deliveryPhone    String?
+  deliveryExpected String?
+  deliveredAt      DateTime?
+  cancelReason     String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  items         OrderItem[]
+  events        OrderStatusEvent[]
+  submissions   PaymentSubmission[]
+  notifications Notification[]
+
+  @@index([userId])
+  @@index([status])
+  @@index([createdAt])
+}
+
+model OrderItem {
+  id        String   @id @default(cuid())
+  orderId   String
+  order     Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  productId String?
+  product   Product? @relation(fields: [productId], references: [id], onDelete: SetNull)
+  name      String
+  imageKey  String?
+  size      String   @default("")
+  color     String   @default("")
+  unitPrice Int
+  quantity  Int
+
+  @@index([orderId])
+}
+
+// Append-only history of every status change (who, when, why).
+model OrderStatusEvent {
+  id        String      @id @default(cuid())
+  orderId   String
+  order     Order       @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  status    OrderStatus
+  note      String?
+  actorId   String? // user who caused the change (customer or admin)
+  createdAt DateTime    @default(now())
+
+  @@index([orderId, createdAt])
+}
+
+// ---------------------------------------------------------------- payments
+
+// What the customer says they paid. Never proof of payment by itself.
+model PaymentSubmission {
+  id            String           @id @default(cuid())
+  orderId       String
+  order         Order            @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  provider      PaymentProvider
+  payerPhone    String
+  transactionId String?
+  screenshotKey String? // private storage key
+  amountPaid    Int
+  status        SubmissionStatus @default(PENDING)
+  createdAt     DateTime         @default(now())
+
+  verification PaymentVerification?
+
+  @@index([orderId])
+  @@index([transactionId])
+}
+
+// The administrator's decision after checking the real Mobile Money statement.
+// `source` allows automatic verification by an official provider API later.
+model PaymentVerification {
+  id           String            @id @default(cuid())
+  submissionId String            @unique
+  submission   PaymentSubmission @relation(fields: [submissionId], references: [id], onDelete: Cascade)
+  approved     Boolean
+  reason       String?
+  source       String            @default("MANUAL") // MANUAL | MTN_API | AIRTEL_API
+  adminId      String?
+  admin        User?             @relation(fields: [adminId], references: [id], onDelete: SetNull)
+  createdAt    DateTime          @default(now())
+}
+
+// ----------------------------------------------------------- notifications
+
+model Notification {
+  id        String    @id @default(cuid())
+  userId    String
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  orderId   String?
+  order     Order?    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  title     String
+  body      String
+  readAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  @@index([userId, readAt])
+}
+
+// ---------------------------------------------------------------- settings
+
+// Single row (id = 1) holding the shop configuration edited in the admin dashboard.
+model ShopSettings {
+  id Int @id @default(1)
+
+  mtnNumber          String @default("")
+  mtnAccountName     String @default("")
+  mtnUssd            String @default("*165#")
+  mtnInstructions    String @default("")
+  airtelNumber       String @default("")
+  airtelAccountName  String @default("")
+  airtelUssd         String @default("*185#")
+  airtelInstructions String @default("")
+
+  proofRequirement   ProofRequirement @default(EITHER)
+  whatsappNumber     String @default("")
+  supportPhone       String @default("")
+  // Charged when the customer's area has no specific delivery zone.
+  defaultDeliveryFee Int    @default(10000)
+
+  updatedAt DateTime @updatedAt
+}

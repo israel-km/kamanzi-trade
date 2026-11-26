@@ -1,0 +1,16 @@
+node_modules/
+.next/
+out/
+.env
+.env.local
+*.tsbuildinfo
+next-env.d.ts
+
+# Local development database (embedded PostgreSQL data directory)
+.pgdata/
+
+# Locally stored uploads (product images + private payment screenshots)
+storage/
+
+# Editor settings
+.vscode/
